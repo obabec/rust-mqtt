@@ -192,6 +192,9 @@ impl<'r, 'b, R: Read, B: BufferProvider<'b>> BodyReader<'r, 'b, R, B> {
         &mut self,
         len: usize,
     ) -> Result<(), BodyReadError<R::Error, B::ProvisionError>> {
+        if self.remaining_len < len {
+            return Err(BodyReadError::InsufficientRemainingLen);
+        }
         self.remaining_len -= len;
         let mut missing = len;
 
@@ -754,6 +757,25 @@ mod unit {
             let mut r = BodyReader::new(&mut s, &mut b, 15);
             let e = assert_err!(<[u8; 16]>::read(&mut r).await);
             assert_eq!(e, ReadError::Read(BodyReadError::InsufficientRemainingLen));
+        }
+        #[tokio::test]
+        #[test_log::test]
+        async fn skip_insufficient_remaining_len() {
+            let mut s = SliceReader::new(b"abcdefghijklmnop");
+            #[cfg(feature = "alloc")]
+            let mut b = AllocBuffer;
+            #[cfg(feature = "bump")]
+            let mut b = [0; 64];
+            #[cfg(feature = "bump")]
+            let mut b = BumpBuffer::new(&mut b);
+
+            let mut r = BodyReader::new(&mut s, &mut b, 15);
+            let e = assert_err!(r.skip(16).await);
+            assert_eq!(e, BodyReadError::InsufficientRemainingLen);
+            assert_eq!(r.remaining_len(), 15);
+
+            assert_ok!(r.skip(15).await);
+            assert_eq!(r.remaining_len(), 0);
         }
         #[tokio::test]
         #[test_log::test]
